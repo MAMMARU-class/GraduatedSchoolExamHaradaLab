@@ -1,0 +1,710 @@
+\documentclass[a4paper,9pt]{jsarticle}
+\usepackage{amsmath}
+\usepackage{bm}
+\usepackage[dvipdfmx]{graphicx}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\usepackage{url}
+\usepackage{subcaption}
+\usepackage{multicol}
+
+\renewcommand{\thesection}{\Roman{section}.}
+\renewcommand{\thesubsection}{\Alph{subsection}.}
+
+\setlength{\textwidth}{205mm}
+\setlength{\marginparwidth}{40mm}
+\setlength{\textheight}{275mm}
+\setlength{\topmargin}{-22mm}
+\setlength{\oddsidemargin}{-13.5mm}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+% title
+\twocolumn[
+  \begin{center}
+  {\Large{\bf 振動フィードバックを用いた骨層分類および掘削深度推定の統合による\\マウス骨薄化頭蓋骨窓作成手術の自動化}} \
+  \end{center}
+  \vspace{0.5em}
+  \begin{center}
+  {\large{丸山響輝}} \
+  \end{center}
+  \vspace{1em}
+
+  \hspace{2em}{\bf Abstract---}
+  thinned-skull cranial window は低侵襲かつ長期的な観察が可能な craial window であり、神経科学研究において重要な手技である。
+  本研究では、この課題に対し、生体骨の力学的特性を再現した人工骨モデルの構築と、それを用いたディープラーニングによる切削状態の推定、および自動化システムを提案する。
+  まず、頭蓋骨の複雑な振動特性を解析するため、力学的相似則を適用した3層構造の人工骨モデルを開発する。特に、回転成形法を用いることで、従来の人工骨では困難であった「2層の皮質骨（cortical bone）が弾性のある海綿骨（cancellous bone）を挟む薄層構造」を精密に再現する。
+  次に、人工頭蓋骨モデルを用いた切削実験により、層構造の変化に伴う微細な振動変化を収集し、
+  時系列情報を考慮したLSTMモデルにより力覚センサと加速度センサを用いた骨層分類および骨厚推定手法を構築した。
+  さらに、3基のロボットアームを統合し、層推定に基づいた2工程の切削作業の自動化を実現する。
+
+  \vspace{2em}
+]
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+% \subsection{Thinned-Skull Cranial Window for Neuro Science}
+神経系は経験や学習、疾患の進行に伴って長期的に変化する。そのため、in vivo において、同一個体・同一部位を長期的に観察することは、
+神経科学において重要な研究手法である\cite{Long term high-resolution imaging}。
+大脳新皮質の観察には、two-photon laser scanning microscopy (TPLSM) が広く用いられており、
+高精度な観察のためには該当部位の頭蓋骨の除去、または透明化が必要である\cite{Cranial and Spinal Window Preparation}\cite{Comparison of intravital thinned skull and cranial window approaches}\cite{through intact skull}。
+頭蓋骨を完全に除去する Open skull は広範囲かつ高精度な観察が可能である一方、
+侵襲性が高く、炎症や脳圧の変化により観察精度の低下を招く可能性がある\cite{Cranial and Spinal Window Preparation}。
+また、Through Intaract Skull を代表とする、化学薬品による頭蓋骨透明化手法も提案されており、簡単に広範囲の観察が可能である一方、
+観察期間が数週間に限定されるという課題がある\cite{through intact skull}。
+これらの方法に対し、頭蓋骨を薄くする、thinned-skull cranial window は低侵襲であり、複数回(最大5回程度)の長期観察が可能であることから、数か月から数年にわたる実験に適している(表\ref{window_surgeon_comparison}参照)。
+
+Thinned-skull cranial window の作成は、主に表面の骨を削り取る工程、表面を平滑化しつつさらに骨厚を薄くする工程の2段階に分かれる(図\ref{thinned-skull cranial window preparation}参照)。
+後者の工程はメスを用いて削り取る方法や、目の細かいドリルを用いて削る方法があり、高精度な撮像のためには骨厚を約 15um から 20um の間に精密に制御する必要がある。
+骨厚の測定は主に視覚情報に基づいて行われるため、術者の熟練度に強く依存する\cite{Application of thinned-skull cranial window}。
+さらに、マウスの頭蓋骨は年齢などの条件により骨厚や内部構造が変化するため\cite{Micro-computed tomography assessment}、切削時の停止タイミングを一律に設定することが困難である\cite{Chronic Cranial Window}。
+加えて、切削時間の増加はマウスの身体的負担を増加させるとともに、
+切削箇所の局所的な温度上昇を引き起こし、脳組織に損傷を与える可能性がある。
+一般に47$^\circ C$以上の熱は術後障害の要因となるため\cite{Design of Tool Wear Monitoring System}、
+術時間の短縮は重要な課題である。
+
+\begin{figure}[htbp]
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_1.png}
+    \caption{観察対象とされる範囲}
+    \label{fig:thinned-skull_procedure_1}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_2.png}
+    \caption{手順1:皮膚の除去}
+    \label{fig:thinned-skull_procedure_2}
+  \end{subfigure}
+
+  \vspace{1em}
+
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_3.png}
+    \caption{手順2:骨表面の除去}
+    \label{fig:thinned-skull_procedure_3}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_4.png}
+    \caption{手順3:骨薄化(15-20um)}
+    \label{fig:thinned-skull_procedure_4}
+  \end{subfigure}
+
+  \caption{thinned-skull cranial window creation の手順}
+  \label{thinned-skull cranial window preparation}
+\end{figure}
+
+\begin{table*}[t]
+  \begin{center}
+    \caption{cranial window surgeon 手法の比較[3-5]}
+    \label{window_surgeon_comparison}
+    \begin{tabular}{lllllllllllllll}
+      \hline
+                  & Open-skull & thinned-skull & through interact skull \\
+      \hline
+      手術侵襲度   & dura mater を含む頭蓋骨の完全除去 & 20-30umの頭蓋骨を残す & 表皮のみの除去 \\
+      窓の大きさ   & 2.0-5.0 mm & -0.2 mm & 制限なし(先行研究では1cm)\\
+      術後安静期間 & なし & 4-21日 & なし\\
+      撮像深度     & 0-900um & 0-400um & 0-500um\\
+      撮像回数     & 1-5 (2-3日以内ならば制限なし) & 制限なし & 制限なし\\
+      撮像期間     & 2年以上 & 数週間-1ヵ月 & 数週間-1ヵ月 \\
+      炎症リスク   & 高い & 非常に低い & なし \\
+      \hline
+    \end{tabular}
+  \end{center}
+\end{table*}
+
+% \subsection{Self Driving Laboratory}
+Thinned-skull cranial window creation のような、複雑な医療手技における課題を解決するために、自動化が注目されている。
+特に、ロボットやAIの導入による self driving laboratory (SDL) により、実験の再現性を高めることができ、日本国内でも複数の研究事例が見られる\cite{self driving labratory}。
+実際に、open skull cranial window の 切削工程の自動化が提案されており、
+Harada et al. により画像認識による対象の表面形状の推定、および 掘削作業の進捗度推定が可能であることが示された\cite{Object State Estimation Through Robotic Active Interaction}。
+しかし、画像認識は切削後の表面を対象とするため、工具が切削部位から移動しない thinned-skull cranial window への適用は難しい。
+そのため、thinned-skull cranial window の自動化には、画像以外のセンサ情報を用いた効率的な切削進捗度推定手法の開発が求められている。
+
+% \subsection{Bone Drilling Automation}
+Thinned-skull cranial window は、外科手術における基本手技の一つである、骨の切削により作成される。
+切削時の振動は材料の物理特性に依存するため、振動解析による骨層分類自体は古くから検討されてきた。
+実際に、骨層間で振動特徴量に有意差があることが確認されており\cite{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}、
+K-nearest neighbor (KNN) 等の古典的な手法で92\%以上の精度が得られた報告もある\cite{Identification of milling status based on vibration signals}。
+さらに、骨層分類における Deep Learning モデルの比較検討が行われており、Long Short-Term Memory (LSTM) を用いたモデルが、Convolutional Neural Network (CNN), Recurrent Neural Network (RNN) にと比べ、
+高い性能を示した\cite{Bone Drilling}。
+さらに、切削深度推定について、two-stacked LSTM モデルを用いることで高い精度(R$^2$ > 0.997)での推定が可能である\cite{A Bone Grinding Depth Prediction}。
+しかし、マウスの頭蓋骨の厚みはおよそ 0.5mm であり、人間の大腿骨のような厚みのある骨を対象とした従来研究の成果をそのまま適用することは困難である。
+薄い板状の物質は複雑な振動特性を示すことが知られており\cite{One Single Static Measurement}、特に頭蓋骨のような弾性結合された2平板モデルの振動は、
+通常の平板の強制振動に加え、複数の振動モードが発生する\cite{Transversal vibrations of double-plate systems}。
+そのため、骨のゆがみによるノイズを除去しつつ、微小な振動変化を分類・推定できる新たな手法が求められている。
+
+% \subsection{DL Model for Tool Wear Monitoring while Metal Drilling}
+こうした背景に対し、骨切削の動的な状態推定に関する知見は未だ限定的である。
+特に頭蓋骨を対象とした既存研究の多くは、ドリルの貫通回避を目的とした二値的な判定に留まっており\cite{Robotic Automatic Drilling for Craniotomy}、
+切削工程の詳細な識別やマイクロメートル単位の厚み推定といった複雑な課題は解決されていない。
+そこで本研究では物理的プロセスの類似性が高い金属切削モニタリングにおける知見を応用する。
+金属加工分野では、材料特性や切削深度そのものよりも、工具摩耗（tool wear）の推移に焦点を当てた研究が先行しているが、
+振動信号の周波数解析や時間領域でのパターン認識という点において、その手法は骨層分類や厚み推定に十分転用可能である。
+実際に、金属加工向けの摩耗推定に用いられる学習モデルを骨切削の層識別や深度推定に適用し、その有効性を示した事例も報告されている\cite{Bone Drilling}\cite{A Bone Grinding Depth Prediction}。
+従って、学習モデルの選定において重要なのは掘削対象の材質の違いではなく、
+学習モデルの目的が離散的な状態の分類(classification)か、連続的な値の推定(Prediction)かというタスクの性質の違いである。
+
+切削状態の解析手法は、初期のモデルベースの推定や従来の機械学習から、近年の深層学習(Deep Learning:DL)へと大きく変遷してきた。
+物理現象を数式化するモデルベース手法は、切削系の複雑な非線形性や個体差による誤差を許容できず、
+また従来の機械学習は人間による高度な特徴量設計(Feature Engineering)と膨大なラベリング作業を要するという課題があった。
+これに対し、DLは生信号からの自動的な特徴抽出およびラベリングを可能にした\cite{Data-Driven Remaining Useful Life Estimation for Milling Process}。
+初期には画像認識技術を応用したCNN（Convolutional Neural Network）ベースのモデルが提案されたが、
+切削信号のような強い時間依存性を持つデータの扱いに課題を残した。その後、時系列データの処理に長けたRNN(Recurrent Neural Network)、
+さらには長期間の信号変化を消失せずに保持できるLSTM(Long Short-Term Memory)へと進化したことで、
+加工プロセスの全域にわたる精密な解析が可能となった\cite{Tool remaining useful life prediction method based on LSTM}。
+さらに、過去だけでなく未来からの情報を考慮する bidirectional LSTM (Bi-LSTM) が提案されており、
+計算コストを要する一方、切削信号の微細な変化を極めて精密に特定できる利点を持つ\cite{Optimization and Empirical Study of CNN-LSTM Model}\cite{Tool wear monitoring for robotic milling based on multi-dimensional stacked sparse autoencoders}。
+
+モデルの精度向上には、入力データの質を決定付ける特徴量抽出が不可欠である。
+Wavelet Packet Analysis の導入により、時間、周波数それぞれに加え、2領域を網羅する特徴抽出が可能となったほか\cite{Wavelet-based multi-branch deep learning for tool wear monitoring}\cite{Optimization and Empirical Study of CNN-LSTM Model}、
+より多くの特徴量を得るためにDL自体を特徴抽出器として利用する手法も確立されている。
+例えば、多次元のセンサー情報に対し、センサー種ごとに個別のCNNを割り当てるマルチスケールCNN（MSCNN）は、立体的な特徴抽出において高い有用性を示した
+\cite{Optimization and Empirical Study of CNN-LSTM Model}\cite{Wavelet-based multi-branch deep learning for tool wear monitoring}\cite{MSCNN-LSTM tool wear detection model based on attention mechanism}。
+しかし、多層化されたDLモデルは演算負荷を増大させ、リアルタイム性が重視される手術支援ロボットへの実装においてボトルネックとなる。
+この解決策として、信号の不連続性や急変点を効率的に捉える特異性解析(Singularity Analysis: SA)が、計算コストを抑制しつつ重要な情報を抽出する手段として注目されており、
+SAを用いることで時間領域、周波数領域、時間-周波数領域における特徴量抽出よりも高い精度での切削状態推定が可能であることが報告されている\cite{Tool wear monitoring for robotic milling based on multi-dimensional stacked sparse autoencoders}。
+
+さらに、高精度な状態推定においては、単に多くの特徴量を抽出するだけでなく、冗長な情報を排除し本質的な成分へと圧縮することも重要である。
+自己符号化器（Autoencoder: AE）は、入力データを低次元の潜在空間へ写像することで、ノイズを抑制した次元削減を可能にする。
+AEを用いることで、複雑な切削信号から真に学習に必要な特徴量のみを抽出し、モデルの汎化性能を向上させることが期待できる
+\cite{AE-LSTM-CNN Model based Tool Wear Monitoring}\cite{Tool wear monitoring for robotic milling based on multi-dimensional stacked sparse autoencoders}。
+一方で、時系列データ内の特定の変化を強調する手法として、注意機構（Attention Mechanism）の導入が進んでいる。
+これは、入力データの中でタスクに最も寄与する時間領域や特徴量に対して動的に重みを割り当てる手法である。
+近年では、既存のCNNやLSTMのレイヤー間にAttention機構を付加することで、切削状態の遷移や微細な摩耗のサインを強調し、
+分類精度の向上を実現した事例が多く報告されている\cite{MSCNN-LSTM tool wear detection model based on attention mechanism}\cite{Optimization and Empirical Study of CNN-LSTM Model}。
+このAttention機構をモデルの核（コア）として設計されたのが、Transformerモデルである。
+Transformerが備える自己注意機構(Self-Attention Mechanism)は、従来のRNN系モデルが苦手としていた長距離の時系列依存性を、
+信号間の相関関係として直接的に捉えることが可能である。これにより、微小な信号差分に基づく数値推定において卓越した性能を発揮する
+\cite{Wavelet-based multi-branch deep learning for tool wear monitoring}\cite{Tool wear prediction based on LSTM-Transformer model}。
+しかし、Transformerは学習データが少ない場合には過学習のリスクが高く、精度な推論を実現するためにはほかのモデルと比べ、膨大な学習データを収集・蓄積しなければならない。
+
+\begin{table*}[h]
+  \begin{center}
+    \caption{深層学習モデルの比較}
+    \label{tab:deep_learning_models}
+    \begin{tabular}{lllllllllll}
+      \hline
+      モデル & Architecture & Comment &  Ref.No.\\
+      \hline
+       &  &  &  \\
+      \hline
+    \end{tabular}
+  \end{center}
+\end{table*}
+
+% \subsection{Polyurethane-Based Synthetic Bone}
+深層学習モデルの訓練に必要なデータ収集のためには切削実験を繰り返し行う必要があるが、本研究のような外科手技の自動化において、
+生体固体を用いた大規模な切削データの収集は倫理的、コスト的制約が伴う。
+そのため、人工骨を用いた事前検証が有効である。
+骨は主に cortical bone と cancellous bone から構成され、cancellous bone が 2枚の cortical bone に挟まれる構造を有する\cite{Bone as a Structural Material}。
+特に、cancellous bone の多孔構造は機械的特性に大きく影響するため、
+polyurethane foam (PU) を用いた骨模倣材料の研究が進められている\cite{Compressive and tensile properties of polyurethane foam}。
+人工骨の作成は複数材料の組み合わせにより行われ、特に発泡剤(blowing agents:BA) や 充填剤(minleral fillers:MF) の添加量を調節することで
+任意の機械的特性を再現することができる\cite{Mechanical and morphometric characterization}(図\ref{polyurethane bone}参照)。
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=6cm]{figs/Mechanical_and_Morphometric_characteristic_of_synthetic_bone.png}
+    \caption{Polyurethane-Based Synthetic Trabecular Bone の例\cite{Mechanical properties of calvarial bones}}
+    \label{polyurethane bone}
+  \end{center}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% \section{Objective}
+本研究の目的は、マウス頭蓋骨のような極薄骨構造における切削状態のリアルタイム推定手法を確立し、thinned-skull cranial window作成の自動化を実現することである。
+先行研究における骨切削の自動化は、主に厚みのある骨を対象としたものや、貫通判定等の二値的な判定に留まっており、
+複雑な振動特性を持つ薄板構造に対してモデルの最適化がなされていなかった。
+また、深層学習モデルの訓練には膨大なデータセットが必要であるが、
+生体試料の個体差や倫理的制約により、精密な自動化に耐えうる学習データを本物のマウスから収集することは困難である。
+そこで本研究では、まずマウス頭蓋骨の3層構造（皮質骨・海綿骨）を忠実に模倣した人工骨（Synthetic Bone）モデルを開発し、訓練データ供給の基盤とする。
+この際、材料力学的解析に基づき、工具の切削抵抗および弾性結合2平板モデルの支配方程式から導かれる力学的相似則を適用する。
+これにより、極薄構造ゆえに微小かつノイズに埋もれやすい振動信号を、重要な物理特性を維持したまま解析可能なスケールへと再構成し、高品質な学習データの生成を可能にする。
+制御手法としては、熟練術者の手技を模倣し、作業を"骨表面除去(図\ref{fig:thinned-skull_procedure_3}参照)"と"骨薄化(図\ref{fig:thinned-skull_procedure_4}参照)"の2段階に分割する。
+前者の判定には、多角的な特徴量抽出を行うMSCNN-BiLSTM-Attentionによる骨層分類を用い、
+後者の終点検知には、信号の特異性解析を統合し計算負荷を抑えたSA-Transformerによる骨厚推定を用いる。
+本研究の主な貢献を以下にまとめる:
+\begin{enumerate}
+\item 3層構造をもつマウス頭蓋骨の力学的相似モデルの開発
+\item 高周波域における微細振動解析および状態推定手法の提案
+\item 骨層分類と骨厚推定の統合による、複数工程にわたる切削作業の自動化制御の実現
+\end{enumerate}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Vibration Mechanism Analysis}
+\subsection{Drill-Induced Forced Variation Input}
+骨の切削は金属切削と同様の物理的プロセスを伴い、振動が発生する。本章では骨を密度一定のプレートに近似し、切削中の振動発生メカニズムを解析する。
+球状カーバイドによる切削では、回転するドリルビットが周期的に骨表面に接触し、削り取る。
+工具の摩耗が軽微な場合、工具の各ブレードは鋭利な形状に近似することができる。ブレードの面はそれぞれ、
+切りくずを発生させるすくい面(rake face)、加工面の干渉を避ける逃げ面(tool flank)の役割を担う(図\ref{fig:tool_1b}参照)\cite{Design of Tool Wear Monitoring System}。
+すくい面から力を受ける範囲を範囲1、逃げ面から力を受ける範囲を範囲2とする。
+\begin{figure}[htbp]
+  \begin{subfigure}[b]{0.3\linewidth}
+    \centering
+    \includegraphics[width=3cm]{figs/tool_1a.png}
+    \caption{球状カーバイドによる切削}
+    \label{fig:tool_1a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.6\linewidth}
+    \centering
+    \includegraphics[width=6cm]{figs/tool_1b.png}
+    \caption{ブレードと骨の接触}
+    \label{fig:tool_1b}
+  \end{subfigure}
+  \caption{球状カーバイドによる切削時に生じる切削抵抗}
+  \label{fig:tool_1}
+\end{figure}
+
+範囲1について、ブレードのすくい面は切削により生じる切りくずから力を受ける。受ける力は主に摩擦力とせん断応力であり、
+切りくずのせん断面の傾きが工具の傾きと同じであるとすれば、
+x方向、z方向に関するすくい面の切削抵抗次のように表される。
+\begin{equation}
+  dF_{x1} = \tau_s a_1 ( \sin \theta \tan \beta + \cos \theta ) dl
+  \label{}
+\end{equation}
+\begin{equation}
+  dF_{z1} = \tau_s a_1 ( \cos \theta \tan \beta - \sin \theta ) dl
+  \label{}
+\end{equation}
+$dF_{x1}$および$dF_{z1}$は図\ref{fig:tool_1b}に示す方向の力を示しており、$\tau_s$はせん断強度、$a_1$は切りくずの厚み、$\beta$は摩擦角、$dl$はブレードの微小長さを表す。
+
+範囲2について、ブレードの逃げ面と切削材との接触は、切削材の弾性回復によって生じる。
+ブレードの先端は、拡大した場合に円に近似される(図\ref{fig:tool_2}参照)。
+用いる工具は円形であり、切削箇所の骨の微小区間は平面に近似することができるため、
+この過程は、ヘルツ接触理論に基づく平面と球の接触として近似できる\cite{On the Contact of Elastic Solids}。
+工具の逃げ面が切削材を押し込む距離はdであり、弾性反力はdに関する式で表される。
+本研究では$d \to 0$の近似を用いるため、
+\begin{equation}
+  F_{N2} \simeq 0
+  \label{}
+\end{equation}
+である。よって摩擦力も働かず、
+\begin{equation}
+  F_{f2} \simeq 0
+  \label{}
+\end{equation}
+と近似できる(図\ref{fig:tool_1b}、図\ref{fig:tool_2}参照)。
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=3cm]{figs/tool_2.png}
+    \caption{骨とブレードの先端の接触}
+    \label{fig:tool_2}
+  \end{center}
+\end{figure}
+
+以上より、切削時に工具から切削材に伝わるz方向下向きの力はせん断強度のみである。
+また、工具の回転は一定であるため、$\theta = \omega t$（$\omega$は角速度）と表すことができる。
+図\ref{fig:tool_1a}より、$dl = \delta r$であることに気を付けて、
+工具の微小範囲$\delta r$から骨にかかる力$F_z$は次のよう$\tau_s$、$t$、工具半径rに関する式として表すことができる。
+\begin{equation}
+  dF_z(\tau_s, t, r) = \tau_s a_1 ( \sin \omega t \tan \beta + \cos \omega t ) \delta r
+  \label{eq:force_z_0}'
+\end{equation}
+切り込み量$a_1$が十分に小さいとき、$\alpha = \sqrt{8 a_1 / r}$より(図\ref{fig:arc_length}参照)、弧長$\int \delta r$は次のように表される。
+\begin{equation}
+  \int \delta r = \sqrt{8 a_1 r}
+  \label{eq:arc_length}
+\end{equation}
+式\ref{eq:force_z_0}に式\ref{eq:arc_length}を代入して
+\begin{equation}
+  F_z(\tau_s, r, t) = \tau_s \sqrt{8 a_1^3 r} ( \sin \omega t \tan \beta + \cos \omega t )
+  \label{eq:force_z}
+\end{equation}
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=4cm]{figs/tool_3.png}
+    \caption{弧長の計算}
+    \label{fig:arc_length}
+  \end{center}
+\end{figure}
+
+\subsection{Forced Vibration Response of Bone}
+頭蓋骨は弾性係数の低い spongy bone を、弾性係数が高く、薄い cortical bone が挟む構造を有する。
+この構造は弾性結合された2枚の板モデルに近似することができる(図\ref{fig:forced_vibration_response_model}参照)。
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=5cm]{figs/forced_vibration_response_model.png}
+    \caption{3層構造を有する骨の強制振動応答のモデル}
+    \label{fig:forced_vibration_response_model}
+  \end{center}
+\end{figure}
+
+板のゆがみ$w_i(x,y,t)$が板厚$h_i$より十分小さいとき、
+2平板システムの支配方程式は次のように表される\cite{Transversal vibrations of double-plate systems}。ただし、$w_2 << w_1$より$w_2 = 0$とした。
+\begin{equation}
+  \begin{aligned}
+    &\rho_1 h_1 \frac{\partial^2}{\partial t^2}w_1(x, y, t) + D_1 \Delta \Delta w_1(x, y, t) \\
+    &\hspace{5em} + c w_1(x, y, t) = q(x, y, t) \\
+  \end{aligned}
+  \label{eq:forced_vibration_response}
+\end{equation}
+ただし、$D_i$は板の曲げ剛性、$c$は単位面積当たりのばね定数であり、板間の結合剛性を示す。
+板のヤング率$E_i$、ポアソン比$\nu$を用いると、$D_i$は次のように表される。
+\begin{equation}
+  D_i = \frac{E_i h_i^3}{12(1-\nu^2)}
+  \label{}
+\end{equation}
+
+\subsection{Similitude Laws}
+研究対象の力学的特性について実験から解析する時、等倍のモデルを用いることが難しい場合がある。
+そのような場合、力学的相似則を用いて、対象の力学的特性を再現するモデルを作成することができる。
+実際に Francesco et al. により力学的相似モデルを用いて薄板の強制振動解析が行われ、実際の理論との一致が確認されている\cite{Structural response of stiffened plates in similitude}。
+
+弾性結合された2枚の板の強制振動応答について、式\ref{eq:force_z}の力を入力としたときの応答を式\ref{eq:forced_vibration_response}の支配方程式を用いて解析する。
+球状カーバイドによる切削時の骨運動に関する支配方程式は以下のように表される。
+\begin{equation}
+    \begin{aligned}
+    &\rho_1 h_1 \frac{\partial^2}{\partial t^2}w_1(x, y, t) + D_1 \Delta \Delta w_1(x, y, t) \\
+    &\hspace{5em} + c w_1(x, y, t) = \tau_s \sqrt{8 a_1^3 r} ( \sin \omega t \tan \beta + \cos \omega t )
+  \end{aligned}
+  \label{}
+\end{equation}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Synthetic Cranifacial Bone Model}
+本研究では、マウスの頭蓋骨を模した synthetic cranifacial bone model を作成し、提案する自動化システムのモデル訓練、および検証に用いる。
+マウスの頭蓋骨は cancellous bone を2枚の薄い cortical bone が挟む構造を有し、thinned-skull cranial window creation では、
+下層の cortical bone を半分程度削り取る。そのため、構造の異なるcancellous bone と cortical bone の両方を模倣し、3層構造を実現する必要がある。
+cancellous bone は多孔構造を有し、さらに外力に対する異方性を持つ\cite{Bone as a Structural Material}。
+Synthetic bone の作成において、polyurethane foam (PU) が広く用いられており、cancellous bone の多孔構造の模倣についても研究が進められている。
+
+\subsection{Materials of Synthetic Bone}
+PU を用いた人工骨は主に2種類のポリウレタンレジンに複数の添加物を加えて人工骨を作成する\cite{Procedure-Specific Validation of Artificial Vertebrae}。
+添加物としては、blowing agent (BA)、cell stabilizer (CS)、mineral filler (MF)を用いる。
+BA は PU が多孔構造を形成するために用いられ、CS は人口骨が BA の添加後に崩壊することを防止する役割を果たす。
+また、MF は骨の剛性を増加させる。
+本研究では骨の機械特性、構造特性について、以下の指標を用いる。
+\begin{enumerate}
+\item 機械特性:\\
+Tb.E(MPa)、Sk.E(MPa)、Ct.$\rho$(g/cm$^3$)、Tb.$\rho$(g/cm$^3$)\\
+\item 構造特性:\\
+Tb.BV/TV(\%)、Tb.Th($\mu$m)
+\end{enumerate}
+ただし、Ctは cortical bone, Tb は trabecular bone 、Sk は synthetic skull を表し、
+Eは Elastic modulus, $\rho$は密度、BV/TVは骨容積率、Thは骨厚を表す。
+BAの増加は Elastic modulus の減少、およびBV/TVとThの減少を引き起こす。同時にSpは増加する。
+また、MFの増加は提示したパラメータには大きな影響を与えない\cite{Mechanical and morphometric characterization}。
+先行研究では質量比で0.25\%, 0.375\%, 0.5\%のBAを添加したPUを用いて、trabecular bone の特性解析が行われた。ただし、MFは50\%添加された。
+結果を表\ref{tab:trabecular}に示す。表\ref{tab:trabecular}より、BAの増加に伴うパラメータの変化は線形ではなく、ある一定値に収束すると考えられる。
+\begin{table}[h]
+  \begin{center}
+    \caption{Mechanical and Morphometric Chacterization of synthetic trabecular bone\cite{Mechanical and morphometric characterization}}
+    \label{tab:trabecular}
+    \begin{tabular}{lllllllllll}
+      \hline
+      Property & 0.25\% BA & 0.375\% BA & 0.5\% BA \\
+      \hline
+      Tb.E(MPa)           & 324.9 $\pm$ 10.4 & 204.9 $\pm$ 20.9 & 154.2 $\pm$ 14.8 \\
+      Tb.$\rho$(g/cm$^3$) & 0.70 $\pm$ 0.04  & 0.51 $\pm$ 0.04  & 0.45 $\pm$ 0.02 \\
+      Tb.BV/TV(\%)        & 55.3 $\pm$ 4.5 & 39.0 $\pm$ 2.8 & 36.0 $\pm$ 2.3 \\
+      Tb.Th($\mu$m)       & 0.28 $\pm$ 0.04 & 0.23 $\pm$ 0.02 & 0.26 $\pm$ 0.03 \\
+      \hline
+    \end{tabular}
+  \end{center}
+\end{table}
+
+また、synthetic trabecular bone では最大で1.25\% の BA 添加が報告されており、それ以上のBAの添加は機械特性の大幅な低下を引き起こす\cite{Procedure-Specific Validation of Artificial Vertebrae}。
+よって、本研究では人工 cancellous bone に 1.25\% の BA を添加し、作成した cancellous bone の機械、構造特性を測定したうえで、
+synthetic skull の力学的相似モデルを作成する。MFとCSはそれぞれ50\%, 3\%添加する\cite{Procedure-Specific Validation of Artificial Vertebrae}。
+また、人工 cortical bone は BA を添加せず、他のパラメータは人工 cancellous bone と同様に設定する。
+
+Marianne et al. は回転成形を用いて synthetic vertebral を作成し、cancellous bone を薄い cortical bone が覆う構造の再現を行った。
+作成した synthetic vertebral は実骨に近い構造と力学特性を有することが示されている\cite{Characterization of Polyurethane-Based Synthetic Vertebrae}\cite{Procedure-Specific Validation of Artificial Vertebrae}。
+そのため本研究では、マウス頭蓋骨の構造を模倣するため、シリコンで作成した球状の型(図\ref{synthetic_skull}参照)を用いてに回転造形により、均一な3層のポリウレタン層を作成する。
+synthetic bone の材料を混ぜ合わせ、スプレーを用いて型に吹き付ける。この際、設定した厚みになるよう、重量を測定しながら行う。
+ポリウレタンを吹き付けたのち、硬化するまで3分程度待つ。この際、できる限り均等な薄みが得られるよう、回転鋳造機にて型を回転させる\cite{Characterization of Polyurethane-Based Synthetic Vertebrae}。
+中間のcancellous bone、および下層の cortical bone も同様の手順で作成する。ただし、次の層を作成する前に糸鋸で骨モデルを上下に分割する。
+骨殻の作成が完了した後、脳圧を模倣するために、骨モデルの内側にシリコンを注入する。
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=4cm]{figs/bone_model_case.png}
+    \caption{synthetic skull の作成に用いる球状の型}
+    \label{synthetic_skull}
+  \end{center}
+\end{figure}
+
+\subsection{Parameters of Mouse Skull}
+骨の構造特性は年齢に従って変化することが知られている。
+マウスの頭蓋骨の、性別と年齢に依存した構造特性がマイクロCTを用いて測定されている\cite{Micro-computed tomography assessment}。
+構造特性の中でも TV/BV は振動特性に大きな影響を与える。そのため本研究では構造特性として、平均値、最も TV/BV が大きい場合(若い雄)、最も TV/BV が小さい場合(老齢の雌)の3点を参考にする(表\ref{tab:mouse_mechanical}参照)。
+\begin{table}[h]
+  \begin{center}
+    \caption{代表的なマウスの構造特性\cite{Micro-computed tomography assessment}}
+    \label{tab:mouse_mechanical}
+    \begin{tabular}{lllllllllll}
+      \hline
+      Property      & Average & Young Male & Old Female \\
+      \hline
+      Tb.BV/TV(\%)  & 14.6 & 20.5 & 9.5 \\
+      Tb.Th($\mu$m) & 68.3 & 61.2 & 72.2 \\
+      \hline
+    \end{tabular}
+  \end{center}
+\end{table}
+
+また、マウスの機械特性については年齢による変化が少なく、さらに骨の力学特性の変化を引き起こす要因は主に構造特性にあることが報告されている\cite{Hierarchical analysis and multi-scale modelling}。
+実際に、生後20日を超えたマウスの頭蓋骨のヤング率が9-12GPaの範囲にあり\cite{Mechanical properties of calvarial bones}、
+骨の密度についても cortical bone は 2.17g/cm$^3$、cancellous bone は 2.16g/cm$^3$程度であることが報告されている\cite{Hierarchical analysis and multi-scale modelling}。
+
+Thinned-skull cranial window の作成において、年齢により異なる骨厚に対して、切削の停止タイミングを適切に設定することは重要である\cite{Chronic Cranial Window}。
+よって本研究では、実際のマウスの頭蓋骨の構造特性を参考に、平均、若い雄、老齢の雌について synthetic skull を作成する。
+
+(さらに、力学的相似モデルの関係式を用いて実際に再現するパラメータを決定する。)
+
+\subsection{Mechanical and Morphometric Characteristic Validation}
+いったん保留。\\
+圧縮試験などにより機械特性を、マイクロCTなどを用いて構造特性を同定、目標値と比べる。
+複数本先行研究があったので、参照する。
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Experimental Setup and Data acquisition}
+\subsection{Hardware Setup}
+実験環境は図\ref{experimental setup}に示すように構築する。
+多軸のロボットアームに高速外科用ハンドドリルを固定し、切削作業を行う。
+ドリルビットには骨表面除去工程に球状カーバイド、骨薄化工程にグリーンストーンを用いる。
+また、ドリル速度は
+
+切削部は常に水で湿らされ、切削面の冷却と切削片の除去を行う\cite{Application of thinned-skull cranial window}。
+ロボットアームは合計で3体用い、robotic arm 1 は骨表面除去工程、robotic arm 2 は骨厚の薄化工程、robotic arm 3 は切削中の冷却水供給工程を担当する。
+robotic arm 1 と robotic arm 2 にはそれぞれドリルの根元に3軸力覚センサ、ドリル本体に3軸加速度センサが取り付けられており、切削抵抗と切削中の振動を計測する。
+作成された人工頭蓋骨モデルは自作の固定器具によりロボットアームの作業空間内に固定する。
+また、人工頭蓋骨モデルの上に温度カメラが固定されており、ドリルビットの温度を監視する。
+自動化システムはROS2を用いて構築し、センサ情報の取得および同期もROS2上で行う。
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/experimental_setup_with_explanation.png}
+    \caption{実験環境の構築}
+    \label{experimental setup}
+  \end{center}
+\end{figure}
+
+\subsection{Data Preprocessing}
+計測器によるノイズを取り除くため、データの前処理を行う前にMATLABでデータの平滑化を行う。
+まず、補完アルゴリズムを用いて異常値を線形補完する。その後、smooth filtering を行い、センサ信号のノイズをさらに取り除くとともに、重要な特徴量を強調する\cite{A Bone Grinding Depth Prediction}。
+
+milling フェーズは主に 接触前、接触中、貫通後 の3種類に分けられる。それぞれの状態遷移時にはセンサ情報に大きな変化が生じるため\cite{Design of Tool Wear Monitoring System}、
+力覚センサのz方向情報を解析して接触前、接触中、貫通後の状態が変わるタイミングを推定する。
+学習には接触中の情報のみを用いる。
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Bone Layer Classification}
+マニュアルによる thinned-skull cranial window creation では、過度な切削を避けるために、
+適切な頻度で切削を中断し、骨の透過率や反発を確かめる必要があり、安全性を優先するために切削速度が保守的になる。
+しかし、骨厚が十分にある骨表面除去工程ではum単位の精密な制御は必ずしも必要ではなく、熱の脳への伝達も限定的であるため、より高速な切削が許容される。
+このような条件下で切削速度を向上させることができれば、手術時間の短縮につながり、結果としてマウスへの負担軽減にも寄与する。
+よって、本研究において骨層分類は、過度な切削を避けるとともに、切削速度の最適化を目的とする。
+分類には、力覚センサと加速度センサの情報を入力とする ABI-LSTM モデルを用い、リアルタイムに骨層を分類する。
+ABI-LSTM は outer cortical, cancellous, inner cortical の3層を分類結果として出力する。
+
+\subsection{Feature Extraction}
+生データからの分類、推定は困難であるため、適切な学習のためには特徴量の抽出が必要である。本研究では
+時間領域、周波数領域、時間-周波数領域に関する特徴量を抽出する。
+
+時間領域の特徴量は、次元あり特徴と次元なし特徴に大別される。次元あり特徴には最小値、最大値、平均、分散、平均二乗、そして二乗平均平方根が含まれる。
+
+(なぜこれらの特徴量を選んだかについて追加する。)\\
+"
+分類プロセスにおいて最も重要な段階の一つは特徴抽出であり、これは信号に含まれる特徴を取り出すものである。信号の時間領域におけるパラメータは、時間領域での解析によって推定および算出することができる。時間領域の特徴量は、次元あり（dimensional）特徴と無次元（non-dimensional）特徴に分類される。
+次元あり特徴には、最小値、最大値、平均、分散、平均二乗値、そして二乗平均平方根（RMS）が含まれる。無次元特徴として一般的に用いられるものには、形状係数（RMSを平均で割ったもの）やクレストファクタ（標準偏差をRMSで割ったもの）がある。
+平均は数学において重要な概念であり、単に平均値とも呼ばれる。RMS（root mean square）は平均二乗値とも呼ばれ、変動する量の大きさを表す統計的指標である。特に、正と負の両方の変動を持つ信号（例えば正弦波）に対して有効であり、信号処理など様々な分野で広く利用されている。
+標準偏差は分散の平方根であり、データのばらつきの大きさを評価するために用いられる。分散もまた、時間領域特徴抽出において最も一般的に使われる統計指標の一つである。歪度（skewness）は信号の非対称性を表す指標であり、三次の統計量である。尖度（kurtosis）は分布の尖り具合を表す指標であり、四次の統計量である。
+"\cite{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}より引用。
+
+本研究では時間領域の特徴量として、表\ref{tab:time_domain_feature}に示す8種類を用いる
+
+\begin{table}[h]
+  \begin{center}
+    \caption{時間領域の特徴量とその計算式
+    \cite{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}\cite{Design of Tool Wear Monitoring System}}
+    \label{tab:time_domain_feature}
+  \end{center}
+\centering
+\renewcommand{\arraystretch}{2} % 数式の上下間隔を調整
+\begin{tabular}{ll}
+\hline
+Feature Name & Calculation Formula \\ 
+\hline
+Mean value(平均) & $\bar{X} = \frac{1}{N} \sum_{i=1}^{n} x_i$ \\
+Root mean square value(分散) & $X_{rms} = \sqrt{\frac{1}{N} \sum_{i=1}^N x_i^2}$ \\
+Root amplitude(ルート振幅) & $X_r = \left( \frac{1}{N} \sum_{i=1}^N \sqrt{|x_i|} \right)^2$ \\
+Skewness value(歪度) & $C_s = \frac{1}{N} \sum_{i=1}^N \left( \frac{x_i - \bar{x}}{\sigma} \right)^3$ \\
+Kurtosis value(尖度) & $\beta = \sqrt{\frac{1}{N} \sum_{i=1}^N (x_i - \bar{x})^4}$ \\
+Waveform Factor(波形係数) & $S = \frac{X_{rms}}{\frac{1}{N} \sum_{i=1}^N |x_i|}$ \\
+Skewness factor(歪度係数) & $K_3 = \frac{\frac{1}{N} \sum_{i=1}^N \left( \frac{x_i - \bar{x}}{\sigma} \right)^3}{X_{rms}^3}$ \\
+Kurtosis Factor(尖度係数) & $K = \frac{\left[ \sqrt{\frac{1}{N} \sum_{i=1}^N (x_i - \bar{x})^4} \right]}{\left\{ \left[ \frac{1}{N} \sum_{i=1}^N (x_i - \bar{x})^2 \right]^2 \right\}}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+時間領域の特徴量は周辺環境からのノイズの影響を大きく受ける。そのため、より正確な分析のためには、周波数領域の特徴量抽出が求められる。
+周波数領域での解析には、フーリエ変換が用いられる。
+
+(なぜこれらの特徴量を選んだかについて追加する。)
+
+本研究では周波数領域の特徴量として、表\ref{tab:frequency_domain_feature}に示す3種類を用いる。
+
+\begin{table}[h]
+  \begin{center}
+    \caption{周波数領域の特徴量とその計算式
+    \cite{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}\cite{Design of Tool Wear Monitoring System}}
+    \label{tab:frequency_domain_feature}
+  \end{center}
+\centering
+\renewcommand{\arraystretch}{2}
+\begin{tabular}{ll}
+\hline
+Feature Name & Calculation Formula \\ 
+\hline
+Frequency Center (FC) & $FC = \frac{\sum_{n=2}^{N} x'_n x_n}{2\pi \sum_{n=2}^{N} x_n^2}$ \\
+Root mean square frequency (RMSF) & \begin{tabular}[c]{@{}l@{}}$MSF = \sqrt{\frac{\sum_{n=2}^{N} (x'_n)^2}{4\pi^2 \sum_{n=1}^{N} x_n^2}}$ \\ $RMSF = \sqrt{MSF}$\end{tabular} \\
+Root variance frequency (RVF) & $RVF = \sqrt{MSF - FC^2}$ \\ 
+\hline
+\end{tabular}
+\end{table}
+
+薄骨振動を始めとする、時間に依存する複雑な信号解析には、時間領域、周波数領域を個別に解析するだけではなく、それらの統合が求められる\cite{Design of Tool Wear Monitoring System}。
+時間領域の情報を周波数領域で解析するために、本研究では wevelet packet analysis を取り入れる。
+Wavelet pacekage analysis は、信号を複数層で複数の周波数帯に分割する手法である。
+特にこの手法は通常の周波数領域の解析では同一とされてしまう高周波領域の情報をさらに分割して解析することができ、
+高周波域で微細な振動変化を分析することが求められる、薄い骨の骨層分類に適している。
+実際に Lijia et al. により、3層の wavelet package analysis を用いて(図\ref{wavelet_packet}参照)、切削信号を8つの周波数帯に分割し、各周波数帯のエネルギーを特徴量として抽出する手法が用いられ、
+工具摩耗を高精度に分類可能であることが示された\cite{Design of Tool Wear Monitoring System}。
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=6cm]{figs/wavelet_packet.png}
+    \caption{3層の Wavelet Packet Analysis\cite{Design of Tool Wear Monitoring System}}
+    \label{wavelet_packet}
+  \end{center}
+\end{figure}
+
+本研究では、8種類の時間領域の特徴量、3種類の周波数領域の特徴量、8種類の時間-周波数領域の計19種類の特徴量を各センサ情報(3軸力覚、3軸加速度)について計算し、
+合計114次元の特徴量を用いて、ABI-LSTM モデルを訓練する。
+
+\subsection{Experiment Procedure}
+
+
+\subsection{ABI-LSTM Architecture}
+本研究で用いるモデルは3層に分かれ、それぞれ bidirectional long short-term memory (BI-LSTM) ネットワーク、 attention mechanism モジュール、fully connected classification レイヤーである。
+実験により
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Thickness Estimation}
+骨厚推定は、thined-skull cranial window creation の仕上げ工程を担う。
+
+現在方法模索中
+
+\subsection{Experimental Procedure}
+\subsection{Two Stacked LSTM Architecture}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{End-to-End Automation System(仮)}
+本研究では、複数のツールを用い、切削工程を段階的に移行することで、
+thinned-skull cranial window creation の切削工程を人間の介在を必要とせず行う自動化システムの構築を目指す。
+図\ref{SystemOverview}に、提案する自動化プロセスのワークフローを示す。
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/SystemOverview.png}
+    \caption{自動化プロセスのワークフロー: 黒字は骨表面除去工程、赤字は骨薄化工程を示す。}
+    \label{SystemOverview}
+  \end{center}
+\end{figure}
+
+まず、骨表面除去工程では、球状カーバイドを用いて、骨の表面を削り取る。切削中は、ABI-LSTM モデルを用いてリアルタイムに骨層を分類し、切削速度を最適化する。
+骨表面除去工程により 下層の cortical bone が露出した後、骨薄化工程に移行する。
+骨薄化工程では、グリーンストーンを用いて、骨の厚みを薄くする。
+この工程では、two stacked LSTM モデルを用いて、リアルタイムに骨厚を推定する。
+骨厚が20umを下回った時点で切削を停止する。
+切削中は、温度カメラを用いてドリルビットの温度を監視し、過熱による脳へのダメージを防止する。
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Evaluation}
+未着手
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\onecolumn
+\begin{thebibliography}{99}
+  % Thinned-Skull Cranial Window Creation
+  \bibitem{Long term high-resolution imaging}
+    Holtmaat A, Bonhoeffer T, Chow DK, Chuckowree J, De Paola V, Hofer SB, Hübener M, Keck T, Knott G, Lee WC, Mostany R, Mrsic-Flogel TD, Nedivi E, Portera-Cailliau C, Svoboda K, Trachtenberg JT, Wilbrecht L. Long-term, high-resolution imaging in the mouse neocortex through a chronic cranial window. Nat Protoc. 2009;4(8):1128-44. doi: 10.1038/nprot.2009.89. Epub 2009 Jul 16. PMID: 19617885; PMCID: PMC3072839.
+  \bibitem{Cranial and Spinal Window Preparation}
+    Yeon C, Im JM, Kim M, Kim YR, Chung E. Cranial and Spinal Window Preparation for in vivo Optical Neuroimaging in Rodents and Related Experimental Techniques. Exp Neurobiol. 2022 Jun 30;31(3):131-146. doi: 10.5607/en22015. PMID: 35786637; PMCID: PMC9272117.
+  \bibitem{Comparison of intravital thinned skull and cranial window approaches}
+    Dorand RD, Barkauskas DS, Evans TA, Petrosiute A, Huang AY. Comparison of intravital thinned skull and cranial window approaches to study CNS immunobiology in the mouse cortex. Intravital. 2014 May;3(2)
+  \bibitem{through intact skull}
+    Li, D., Hu, Z., Zhang, H. et al. A Through-Intact-Skull (TIS) chronic window technique for cortical structure and function observation in mice. eLight 2, 15 (2022). https://doi.org/10.1186/s43593-022-00022-2
+  \bibitem{thinned_skull cranial window technique}
+    Yang G, Pan F, Parkhurst CN, Grutzendler J, Gan WB. "Thinned-skull cranial window technique for long-term imaging of the cortex in live mice", Nat Protoc. 2010 Feb;5(2):201-8. doi: 10.1038/nprot.2009.222. Epub 2010 Jan 14. PMID: 20134419; PMCID: PMC4690457.
+  \bibitem{Application of thinned-skull cranial window}
+    Li Y, Baran U, Wang RK. Application of thinned-skull cranial window to mouse cerebral blood flow imaging using optical microangiography. PLoS One. 2014 Nov 26
+  \bibitem{Chronic Cranial Window}
+    Sigita Augustinaite, Bernd Kuhn, Chronic Cranial Window for Imaging Cortical Activity in Head-Fixed Mice, STAR Protocols, Volume 1, Issue 3, 2020, 100194, ISSN 2666-1667.
+  % Automation
+  \bibitem{self driving labratory}
+    Naruki Yoshikawa, Yuki Asano, Don N. Futaba, Kanako Harada, Taro Hitosugi, Genki N. Kanda, Shoichi Matsuda, Yuuya Nagata, Keisuke Nagato, Masanobu Naito, Tohru Natsume, Kazunori Nishio, Kanta Ono, Haruka Ozaki, Woosuck Shin, Junichiro Shiomi, Kunihiko Shizume, Koichi Takahashi, Seiji Takeda, Ichiro Takeuchi, Ryo Tamura, Koji Tsuda, Yoshitaka Ushiku, Self-driving laboratories in Japan, Digital Discovery, Volume 4, Issue 6, 2025, Pages 1384-1403, ISSN 2635-098X.
+  \bibitem{Object State Estimation Through Robotic Active Interaction}
+    X. Lin, E. Zhao, S. A. H. Pérez and K. Harada, "Object State Estimation Through Robotic Active Interaction for Biological Autonomous Drilling," in IEEE Robotics and Automation Letters, vol. 10, no. 7, pp. 7683-7690, July 2025, doi: 10.1109/LRA.2025.3579609.
+  % Synthetic Bone
+  \bibitem{Bone as a Structural Material}
+    Zimmermann, E.A. and Ritchie, R.O. (2015), Bone as a Structural Material. Adv. Healthcare Mater., 4: 1287-1304. https://doi.org/10.1002/adhm.201500070
+  \bibitem{Compressive and tensile properties of polyurethane foam}
+    Zerdzicki K, Znaczko A, Kondrusik A, Korbut W. Compressive and tensile properties of polyurethane foam mimicking trabecular tissue in artificial femoral head bones. Front Bioeng Biotechnol. 2025 Jan 17;12:1482165.
+  \bibitem{Micro-computed tomography assessment}
+    Shim, J., Iwaya, C., Ambrose, C.G. et al. Micro-computed tomography assessment of bone structure in aging mice. Sci Rep 12, 8117 (2022). https://doi.org/10.1038/s41598-022-11965-4  
+  \bibitem{Characterization of Polyurethane-Based Synthetic Vertebrae}
+    Hollensteiner M, Botzenmayer M, Fürst D, Winkler M, Augat P, Sandriesser S, Schrödl F, Esterer B, Gabauer S, Püschel K, Schrempf A. Characterization of polyurethane-based synthetic vertebrae for spinal cement augmentation training. J Mater Sci Mater Med. 2018 Sep 29;29(10):153.
+  \bibitem{Procedure-Specific Validation of Artificial Vertebrae}
+    M. Hollensteiner et al., "Procedure-Specific Validation of Artificial Vertebrae," in IEEE Transactions on Biomedical Engineering, vol. 65, no. 8, pp. 1852-1858, Aug. 2018, doi: 10.1109/TBME.2017.2782797. 
+  % Mouse Mechanical Parameters
+  \bibitem{Mechanical and morphometric characterization}
+    Simon Klinger, Markus Greinwald, Peter Augat, Marianne Hollensteiner, Mechanical and morphometric characterization of custom-made trabecular bone surrogates, Journal of the Mechanical Behavior of Biomedical Materials, Volume 129, 2022, 105146, ISSN 1751-6161.
+  \bibitem{Mechanical properties of calvarial bones}
+    Moazen M, Peskett E, Babbs C, Pauws E, Fagan MJ. Mechanical properties of calvarial bones in a mouse model for craniosynostosis. PLoS One. 2015 May 1
+  \bibitem{Hierarchical analysis and multi-scale modelling}
+    Oftadeh R, Entezari V, Spörri G, Villa-Camacho JC, Krigbaum H, Strawich E, Graham L, Rey C, Chiu H, Müller R, Hashemi HN, Vaziri A, Nazarian A. Hierarchical analysis and multi-scale modelling of rat cortical and trabecular bone. J R Soc Interface. 2015 May 6
+  % Vibration Feedback
+  \bibitem{On the Contact of Elastic Solids}
+    Hertz, “On the Contact of Elastic Solids,” <i>Crelle’s Journal</i>, vol. 92, pp. 156–171, Jan. 1882, [Online]. Available: https://ci.nii.ac.jp/naid/10011065855
+  \bibitem{Design of Tool Wear Monitoring System}
+    Liu, Lijia, Wenjie Kang, Yiwen Wang and Lingchen Zeng. “Design of Tool Wear Monitoring System in Bone Material Drilling Process.” Coatings (2024): n. pag.
+  \bibitem{Sensor signals for tool-wear monitoring}
+    Dimla E. Dimla, Sensor signals for tool-wear monitoring in metal cutting operations—a review of methods, International Journal of Machine Tools and Manufacture, Volume 40, Issue 8, 2000, Pages 1073-1098, ISSN 0890-6955.
+  \bibitem{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}
+    P. Wulandari, W. Caesarendra, D. T. C. Lai, M. D. Surindra, G. Królczyk and T. Tjahjowidodo, "A Study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification," 2023 8th International Conference on Mechanical Engineering and Robotics Research (ICMERR), Krakow, Poland, 2023, pp. 50-54, doi: 10.1109/ICMERR59784.2023.10380153.
+  \bibitem{Identification of milling status based on vibration signals}
+    Wang R, Bai H, Xia G, Zhou J, Dai Y, Xue Y. Identification of milling status based on vibration signals using artificial intelligence in robot-assisted cervical laminectomy. Eur J Med Res. 2023 Jun 29;28(1):203. 
+  \bibitem{Robotic Automatic Drilling for Craniotomy}
+    G. -B. Bian et al., "Robotic Automatic Drilling for Craniotomy: Algorithms and In Vitro Animal Experiments," in IEEE/ASME Transactions on Mechatronics, vol. 28, no. 6, pp. 3458-3469, Dec. 2023
+  \bibitem{One Single Static Measurement}
+    Lefebvre G, Gondel A, Dubois M, Atlan M, Feppon F, Labbé A, Gillot C, Garelli A, Ernoult M, Mayboroda S, Filoche M, Sebbah P. One Single Static Measurement Predicts Wave Localization in Complex Structures. Phys Rev Lett. 2016 Aug 12;117(7):074301.
+  \bibitem{Bone Drilling}
+    Caesarendra, W. Bone Drilling: Review with Lab Case Study of Bone Layer Classification Using Vibration Signal and Deep Learning Methods. Eng 2024, 5, 1566-1593. https://doi.org/10.3390/eng5030083
+  \bibitem{A Bone Grinding Depth Prediction}
+    Yiren Huang, Xu Liang, Guotao Li, Tingting Su, Hui Li, Kangkang Sun, Zihe Feng, Xinuo Zhang, and Yong Hai. 2025. A Bone Grinding Depth Prediction Method Based on Multimodal Sensing Information. In Intelligent Robotics and Applications: 18th International Conference, ICIRA 2025, Okayama, Japan, August 6–9, 2025.
+  \bibitem{Transversal vibrations of double-plate systems}
+    Hedrih, K. Transversal vibrations of double-plate systems. Acta Mech. Sin. 2006, 22, 487–501, \url{https://doi.org/10.1007/s10409-006-0018-5.}
+  \bibitem{Structural response of stiffened plates in similitude}
+    Francesco Franco, Alain Berry, Giuseppe Petrone, Sergio De Rosa, Elena Ciappi, Olivier Robin, Structural response of stiffened plates in similitude under a turbulent boundary layer excitation, Journal of Fluids and Structures, Volume 98, 2020, 103119, ISSN 0889-9746,
+  % models
+  \bibitem{Tool wear monitoring for robotic milling based on multi-dimensional stacked sparse autoencoders}
+    Zhou, C., Zhang, K., Xu, J. et al. Tool wear monitoring for robotic milling based on multi-dimensional stacked sparse autoencoders and bidirectional LSTM networks with singularity features. Int J Adv Manuf Technol 136, 3543–3557 (2025).
+  \bibitem{Tool remaining useful life prediction method based on LSTM}
+    Zhou, JT., Zhao, X. \& Gao, J. Tool remaining useful life prediction method based on LSTM under variable working conditions. Int J Adv Manuf Technol 104, 4715–4726 (2019).
+  \bibitem{Research on Tool Remaining Life Prediction Method Based on CNN-LSTM-PSO}
+    S. Wang, Z. Yu, G. Xu and F. Zhao, "Research on Tool Remaining Life Prediction Method Based on CNN-LSTM-PSO," in IEEE Access, vol. 11, pp. 80448-80464, 2023
+  \bibitem{Optimization and Empirical Study of CNN-LSTM Model}
+    Y. Zhanga and Z. Li, "Optimization and Empirical Study of CNN-LSTM Model for Tool Wear Monitoring," 2025 5th International Conference on Mechanical, Electronics and Electrical and Automation Control (METMS), Chongqing, China, 2025, pp. 278-283
+  \bibitem{AE-LSTM-CNN Model based Tool Wear Monitoring}
+    Q. Bian, C. Wang, C. Bo, H. Peng and M. Zhang, "AE-LSTM-CNN Model based Tool Wear Monitoring," 2023 CAA Symposium on Fault Detection, Supervision and Safety for Technical Processes (SAFEPROCESS), Yibin, China, 2023
+  \bibitem{MSCNN-LSTM tool wear detection model based on attention mechanism}
+    Yun Yang and Qiang Sun. 2025. MSCNN-LSTM tool wear detection model based on attention mechanism. In Proceedings of the 2nd International Conference on Artificial Intelligence of Things and Computing (AITC '25). Association for Computing Machinery, New York, NY, USA, 102–107.
+  \bibitem{Wavelet-based multi-branch deep learning for tool wear monitoring}
+    Redjaimia, Oussama, Houssem Habbouche, Tarak Benkedjouh, Yassine Amirat and Mohamed El Hachemi Benbouzid. “Wavelet-based multi-branch deep learning for tool wear monitoring with physics-informed label construction.” The International Journal of Advanced Manufacturing Technology (2026): n. pag.
+  \bibitem{Tool wear prediction based on LSTM-Transformer model}
+    Jianwen Qiu, Jiang Liu, Zhong Chu, Zhiwei Gao, and Xi Wu. 2025. Tool wear prediction based on LSTM-Transformer model. In Proceedings of the 2025 International Conference on Artificial Intelligence and Computational Intelligence (AICI '25). Association for Computing Machinery, New York, NY, USA, 29–33.
+  \bibitem{Data-Driven Remaining Useful Life Estimation for Milling Process}
+    S. Sayyad, S. Kumar, A. Bongale, P. Kamat, S. Patil and K. Kotecha, "Data-Driven Remaining Useful Life Estimation for Milling Process: Sensors, Algorithms, Datasets, and Future Directions," in IEEE Access, vol. 9, pp. 110255-110286, 2021, doi: 10.1109/ACCESS.2021.3101284. 
+\end{thebibliography}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\end{document}

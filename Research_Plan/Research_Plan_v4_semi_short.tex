@@ -1,0 +1,416 @@
+\documentclass[a4paper,9pt]{jsarticle}
+% \documentclass[draft,9pt]{jsarticle}
+\usepackage{amsmath}
+\usepackage{bm}
+\usepackage[dvipdfmx]{graphicx}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\usepackage{url}
+\usepackage{subcaption}
+\usepackage{multicol}
+
+% \renewcommand{\thesection}{\Roman{section}.}
+\renewcommand{\thesubsubsection}{\Alph{subsubsection}.}
+
+\setlength{\textwidth}{205mm}
+\setlength{\marginparwidth}{40mm}
+\setlength{\textheight}{275mm}
+\setlength{\topmargin}{-22mm}
+\setlength{\oddsidemargin}{-13.5mm}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+% title
+\twocolumn[
+  \begin{center}
+  {\Large{\bf 振動フィードバックを用いた骨層分類および掘削深度推定の統合による\\マウス骨薄化頭蓋骨窓作成手術の自動化}} \
+  \end{center}
+  \vspace{0.5em}
+  \begin{center}
+  {\large{丸山響輝}} \
+  \end{center}
+  \vspace{1em}
+
+  \hspace{2em}{\bf Abstract---}
+  疾患の進行や学習に伴う脳の変化を理解するためには, 長期的な神経系の観察が有効である. 
+  Thinned-skull cranial window を用いることで大脳皮質の高精度な撮像が可能であり, 
+  さらに低侵襲であるため年単位の長期観察に適している.
+  window surgery 工程は主に2つに分かれ, 表面の骨を削り取る工程, 表面を平滑化しつつさらに骨厚を薄くする工程がある. 
+  特に, 高精度かつ長期的な撮像のためには, 骨厚をum単位で制御する必要があるが, 
+  切削停止判定は術者の熟練度に強く依存するため, 再現性の確保が課題となっている. 
+  本研究では, この課題に対し, 生体骨の力学的特性を再現した人工骨モデルの構築と, それを用いた深層学習による切削状態の推定, および自動化システムを提案する. 
+  まず, データセット収集のため, 力学的相似則を適用した3層構造の人工骨モデルを開発する. 
+  次に, 深層学習モデルにより力覚センサと加速度センサを用いた骨層分類および骨厚推定手法を構築する. 
+  骨層分類では精度を重視し, MSCNN-Bi-LSTM-Attention アーキテクチャを採用し, 骨表面除去工程の終了判定を行う. 
+  骨厚推定ではリアルタイム性を重視し, SA-WPD-Transformer アーキテクチャを採用し, 骨薄化工程の終了判定を行う. 
+  さらに, 3基のロボットアームを統合し, 骨層分類, 骨厚推定に基づいた2工程の切削作業の自動化を実現する. 
+  成功率, 術時間, 熱損傷確率について, 手動および半自動による thinned-skull cranial window creation と比較することで, 提案する自動化システムの有効性を評価する. 
+  \vspace{2em}
+]
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{緒言}
+% \subsection{Thinned-Skull Cranial Window for Neuro Science}
+神経系は経験や学習, 疾患の進行に伴って長期的に変化する. 
+thinned-skull cranial windowは頭蓋骨を極限まで薄化することで(図\ref{thinned-skull cranial window preparation}参照), 
+大脳皮質の低侵襲かつ年単位での長期観察を可能とするため, 
+神経科学において需要な観察手法である\cite{thinned_skull cranial window technique}. 
+
+高精度な撮像にはum単位の切削が求められる一方, 
+切削の終了は「わずかに血管が見える程度」, 「反発力が弱くなったと感じる地点」
+などの曖昧な基準に依存しており, 再現性の確保が困難である. 
+また, 個体差による骨構造の変化は, 切削停止タイミングの判断をさらに難しくしている. 
+加えて, 長時間の切削はマウスの身体的負担を増大させるだけでなく, 摩擦熱による脳組織への損傷リスクを伴うため, 
+施術時間の短縮と精密性の両立が不可欠な課題となっている. 
+
+\begin{figure}[htbp]
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_1.png}
+    \caption{観察対象とされる範囲}
+    \label{fig:thinned-skull_procedure_1}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_2.png}
+    \caption{手順1:皮膚の除去}
+    \label{fig:thinned-skull_procedure_2}
+  \end{subfigure}
+
+  \vspace{1em}
+
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_3.png}
+    \caption{手順2:骨表面の除去}
+    \label{fig:thinned-skull_procedure_3}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{.5\linewidth}
+    \centering
+    \includegraphics[width=5.5cm]{figs/thinned-skull_procedure_4.png}
+    \caption{手順3:骨薄化(15-20um)}
+    \label{fig:thinned-skull_procedure_4}
+  \end{subfigure}
+
+  \caption{Thinned-skull cranial window creation の手順}
+  \label{thinned-skull cranial window preparation}
+\end{figure}
+
+% \subsection{Self Driving Laboratory}
+Thinned-skull cranial window 作成のような複雑な手術手技の課題解決に向け, 
+ロボットとAIを導入したSelf-Driving Laboratory (SDL) による自動化が注目されており\cite{self driving labratory}, 
+Open skull作成の自動化事例では, 画像認識による掘削進捗の推定が報告されている\cite{Object State Estimation Through Robotic Active Interaction}. 
+しかし, 画像認識は主に切削後の表面を対象とするため, 工具が常に患部を占有するthinned-skull作成への適用は困難である. 
+したがって, 視覚情報に頼らず, 切削中の物理現象を捉えることのできるセンサ情報に基づいた, 高精度な進捗推定手法の開発が不可欠である. 
+
+% \subsection{Bone Drilling Automation}
+Thinned-skull cranial window は, 外科手術における基本手技の一つである, 骨の切削により作成される. 
+切削時の振動は材料の物理特性に依存し, 
+実際に, 切削中の骨層の違いによって振動特徴量に有意差があることが確認されている\cite{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}. 
+振動特性の違いを利用して, 切削中の骨層の分類や切削深さの推定を行うことが可能であり\cite{Identification of milling status based on vibration signals}\cite{A Bone Grinding Depth Prediction}, 
+人間の手術への応用が期待されている. 
+しかし, マウスの頭蓋骨の厚みはおよそ 0.5mm であり, 人間の骨と比べ非常に薄い. 
+さらに, 頭蓋骨のような弾性結合された2平板モデルの振動は, 通常の平板の強制振動に加え, 複数の振動モードが発生するため\cite{Transversal vibrations of double-plate systems}, 
+厚みのある骨を対象とした従来研究の成果をそのまま適用することは困難である. 
+
+% \subsection{DL Model for Tool Wear Monitoring while Metal Drilling}
+こうした背景に対し, 骨切削の動的な状態推定に関する知見は未だ限定的である. 
+特に頭蓋骨を対象とした既存研究の多くは, ドリルの貫通回避を目的とした二値的な判定に留まっており\cite{Robotic Automatic Drilling for Craniotomy}, 
+切削工程の詳細な識別やマイクロメートル単位の厚み推定といった複雑な課題は解決されていない. 
+
+一方で金属切削において, 工具の摩耗から生じる微細な振動変化から, 深層学習モデルを用いて摩耗状態を分析・推定する手法が提案されている. 
+金属加工に用いられたモデルを骨を用いた研究に応用し, その有効性を示した事例も報告されており\cite{A Bone Grinding Depth Prediction}\cite{Bone Drilling}, 
+金属切削における知見を骨切削に適用することは, 切削状態推定の精度向上に寄与する可能性がある. 
+しかし, 工具摩耗の推定は医学的手技と異なり, 推定のリアルタイム性は重視されず, 
+本研究への応用においてはモデルの精度の向上に伴う計算負荷の増大, 処理時間の増加が課題となる. 
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{研究の目的}
+本研究では, 金属切削モニタリングの知見を応用し, 三層構造を有する薄板の切削状態をリアルタイムに推定する最適な深層学習モデルを提案する. 
+本モデルを基盤とし, thinned-skull cranial window作成の完全自動化を実現することが本研究の目的である. 
+具体的には, まずマウス頭蓋骨を模倣した人工モデルを作成し, 訓練データの供給基盤とする. 
+次に, 力覚および加速度センサから得られる多次元信号を用い, 提案モデルによる状態推定を行う. 
+自動化ワークフローにおいては, 作業を骨表面除去(図\ref{fig:thinned-skull_procedure_3})と骨薄化(図\ref{fig:thinned-skull_procedure_4})の2工程に分割し, 
+それぞれ骨層分類と骨厚推定に基づく高精度な終了判定を行う. 
+さらに, 3基のロボットアームを統合制御することで, 切削から洗浄・冷却までを網羅した一連のプロセスの自動化を達成する. 
+本研究の主な貢献を以下にまとめる:
+\begin{enumerate}
+\item 3層構造をもつマウス頭蓋骨の力学的相似モデルの作成
+\item 高周波域における微細振動解析および状態推定手法の提案
+\item 推定モデルと複数ロボットアームの統合による, 外科的切削作業の自律的制御の実現
+\end{enumerate}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{研究の方法}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{ポリウレタンを用いた人工頭蓋骨モデルの作成}
+まずは, 深層学習モデルの訓練及び検証のため, マウス頭蓋骨の3層構造を模した人工骨モデルを作成する. 
+材料には多孔質構造の再現に適したポリウレタン(PU)を採用し, 発泡剤(BA)や充填剤(MF)の添加量を調製することで, 
+実骨の機械・構造特性を再現する. 特に, 年齢や性別による骨容積率(BV/TV)の個体差(表\ref{tab:mouse_mechanical}参照)
+を反映させた複数のモデルを作成し, 学習モデルの汎用性能向上を図る. 
+
+\subsubsection{骨モデルの強制振動応答解析}
+骨モデルを作成するにあたり, 切削時の振動応答に深く関連する骨の機械特性, 構造特性を選定する必要がある. 
+骨の構造を弾性結合された2平板モデルに近似することで(図\ref{fig:tool_1}, 図\ref{fig:forced_vibration_response_model}参照), 球状カーバイドによる切削の振動応答に関する支配方程式は
+以下のように表される。
+\begin{equation}
+    \begin{aligned}
+    &\rho h \frac{\partial^2}{\partial t^2}w + D \Delta \Delta w  + \frac{E_m}{h_m} w = \tau_s \sqrt{8 a^3 r} ( \sin \omega t \tan \beta + \cos \omega t )
+  \end{aligned}
+  \label{eq:governing_equation_forced_vibration_bone}
+\end{equation}
+ただし, $\rho$は板の密度, $h$は板厚, $D = {E h^3}/{12(1-\nu^2)}$は板の曲げ剛性, $E$は板のヤング率, 
+$h$は板厚, $\nu$は材料のポアソン比, $E_m$は弾性層のヤング率, ${h_m}$は弾性層厚み, 
+$a$は切り込み量, $r$は工具半径, $\omega$は角速度, $\beta$は工具の摩擦角である. 
+
+\begin{figure}[htbp]
+  \begin{subfigure}[b]{0.3\linewidth}
+    \centering
+    \includegraphics[width=3cm]{figs/tool_1a.png}
+    \caption{球状カーバイドによる切削}
+    \label{fig:tool_1a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.6\linewidth}
+    \centering
+    \includegraphics[width=6cm]{figs/tool_1b.png}
+    \caption{ブレードと骨の接触}
+    \label{fig:tool_1b}
+  \end{subfigure}
+  \caption{球状カーバイドによる切削時に生じる切削抵抗}
+  \label{fig:tool_1}
+\end{figure}
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=5cm]{figs/forced_vibration_response_model.png}
+    \caption{3層構造を有する骨の強制振動応答のモデル}
+    \label{fig:forced_vibration_response_model}
+  \end{center}
+\end{figure}
+
+式を無次元化すると, k倍のスケールモデルが同様の力学特性を持つためには, 以下の条件を満たす必要があることが分かる. 
+ただし, 拡大モデルのパラメータには$\hat{}$を付する. 
+\begin{equation}
+  \frac{\hat{E}}{\hat{E_m}} = \frac{E}{E_m}
+  \label{similitude_1}
+\end{equation}
+\begin{equation}
+  \frac{\hat{E}}{\hat{\rho}}= k^2 \frac{E}{\rho}
+  \label{similitude_2}
+\end{equation}
+
+よって本研究では, cortical bone と cancellous bone のヤング率比(式\ref{similitude_1}), 
+cortical bone のヤング率と密度の比(式\ref{similitude_2})を模倣したモデルを作成する.
+
+\subsubsection{マウス頭蓋骨の機械・構造特性}
+マウスの構造特性は年齢による変化が大きく, 
+特に海綿骨の骨容積率(TV/BV) は cortical bone と cancellous bone のヤング率比の変化につながるため, 
+振動特性に大きな影響を与える. 
+
+よって本研究では, 代表的な構造特性として, 平均値, 最も TV/BV が大きい場合(若い雄), 最も TV/BV が小さい場合(老齢の雌)
+の3種類を選び, それぞれについて模倣骨を作成する(表\ref{tab:mouse_mechanical}参照). 
+\begin{table}[h]
+  \begin{center}
+    \caption{代表的なマウスの構造特性\cite{Micro-computed tomography assessment}}
+    \label{tab:mouse_mechanical}
+    \begin{tabular}{lllllllllll}
+      \hline
+      Property      & Average & Young Male & Old Female \\
+      \hline
+      Tb.BV/TV(\%)  & 14.6 & 20.5 & 9.5 \\
+      Tb.Th($\mu$m) & 68.3 & 61.2 & 72.2 \\
+      \hline
+    \end{tabular}
+  \end{center}
+\end{table}
+
+\subsubsection{人工頭蓋骨モデルの作成}
+本研究では, マウス頭蓋骨の構造を模倣するため, シリコンで作成した球状の型(図\ref{synthetic_skull}参照)を用いてに回転造形により, 均一な3層のポリウレタン層を作成する. 
+作成に当たっては, 材料を型の内側に吹き付け, 固まるまで回転させる工程を, 
+外側のcortical layer, 中間の cancellous leyer, 内側の cortical layer の順に行うことで3層構造の骨モデルを作成する. 
+骨殻の作成が完了した後, 脳圧を模倣するために, 骨モデルの内側にシリコンを注入する. 
+さらに, 自動化の評価実験に用いる synthetic skull は, 切削箇所の下に温度センサを配置する. 
+synthetic skull の完成予想図は図\ref{synthetic_skull}に示す. 
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=4cm]{figs/bone_model_case.png}
+    \caption{synthetic skull の作成に用いる球状の型}
+    \label{synthetic_skull}
+  \end{center}
+\end{figure}
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=4cm]{figs/synthetic_skull.png}
+    \caption{synthetic skull の完成予想図}
+    \label{synthetic_skull}
+  \end{center}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{深層学習モデル}
+本章では, 提案する深層学習モデルについて, その構成と選定理由を説明する. 
+thinned-skull cranial window 作成において, 切削工程は骨表面除去工程と骨薄化工程の2段階に分かれるため, それぞれの工程に最適なモデルを選定する.
+
+\subsubsection{骨層分類}
+骨層分類は, 切削中の骨層を識別することで骨表面除去工程の終了判定を行い, 
+下層に到達するまでの切削速度を速めることで, 
+安全性を担保しつつ切削速度を最大化することを目指す. 
+分類モデルには, 精度を最優先した MSCNN-BiLSTM-Attention を採用する(図\ref{MSCNN-BiLSTM-Attention_Architecture}参照). 
+
+特徴抽出器として, 異なる次元の特徴量抽出能力の向上のため Multi-Scale CNN を, 
+学習モデルとして, 時間領域における微細な振動変化の識別能力の向上のため Bi-LSTM をそれぞれ選択した
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/MSCNN-Bi-LSTM-Attention_Architecture.png}
+    \caption{MSCNN-BiLSTM-Attention のアーキテクチャ}
+    \label{MSCNN-BiLSTM-Attention_Architecture}
+  \end{center}
+\end{figure}
+
+\subsubsection{骨厚推定}
+骨厚推定は, 切削を中断せずに骨厚を推定することで骨薄化工程の終了判定を行い, 
+切削時間の短縮を目指す. 
+推定モデルには SA-WPD-Transformer を採用する(図\ref{SA-WPD-Transformer_Architecture}参照). 
+
+特徴抽出器として, 処理時間の短縮のため単純な数値計算をベースとする Singularity Analysis, および Wavelet Packet Decomposition を, 
+学習モデルとして, 長区間の依存関係の学習能力の向上のため Transformer をそれぞれ選択した.
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/SA-WPD-Transformer_Architecture.png}
+    \caption{SA-WPD-Transformer のアーキテクチャ}
+    \label{SA-WPD-Transformer_Architecture}
+  \end{center}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{自動化システム}
+\label{sec:end-to-end automation_system}
+本研究では, 複数のツールを用い, 切削工程を段階的に移行することで, 
+thinned-skull cranial window creation の切削工程を人間の介在を必要とせず行う自動化システムの構築を目指す. 
+
+\subsubsection{実機実験の環境}
+実験環境は図\ref{experimental setup}に示すように構築する. 
+多軸のロボットアームに高速外科用ハンドドリルを固定し, 切削作業を行う. 
+
+ロボットアームは合計で3体用い, robotic arm 1 は骨表面除去工程, robotic arm 2 は骨厚の薄化工程, robotic arm 3 は切削中の冷却水供給工程を担当する. 
+robotic arm 1 と robotic arm 2 にはそれぞれドリルの根元に3軸力覚センサ, ドリル本体に3軸加速度センサが取り付けられており, 切削抵抗と切削中の振動を計測する. 
+作成された人工頭蓋骨モデルは自作の固定器具によりロボットアームの作業空間内に固定する. 
+また, 人工頭蓋骨モデルの上に温度カメラが固定されており, ドリルビットの温度を監視する. 
+自動化システムはROS2を用いて構築し, センサ情報の取得および同期もROS2上で行う. 
+
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/experimental_setup_with_explanation.png}
+    \caption{実験環境の構築}
+    \label{experimental setup}
+  \end{center}
+\end{figure}
+
+\subsection{自動化プロセスのワークフロー}
+図\ref{SystemOverview}に, 提案する自動化プロセスのワークフローを示す. 
+\begin{figure}[ht]
+  \begin{center}
+    \includegraphics[width=10cm]{figs/SystemOverview.png}
+    \caption{自動化プロセスのワークフロー: 黒字は骨表面除去工程, 赤字は骨薄化工程を示す. }
+    \label{SystemOverview}
+  \end{center}
+\end{figure}
+
+中間層までの除去工程を比較的高速に行い, 骨層分類モデルにより下層の露出を検出したのち, 骨薄化工程に移行する.
+骨薄化工程では, 貫通を避けるため比較的低速で切削を行う. 
+切削の停止は骨厚推定モデルにより行い, 骨厚が20umを下回った時点で切削を停止する. 
+切削中は, 温度カメラを用いてドリルビットの温度を監視し, 過熱による脳へのダメージを防止する. 
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{実験及び評価}
+\subsection{人工頭蓋骨の機械・構造特性評価}
+作成した synthetic bone が実骨の構造および機械的特性を適切に再現しているかを検証するため, 機械特性および構造特性の測定を行い, 既報の値と比較する. 
+まず, 圧縮試験を行い, 各層のヤング率を測定する. 
+次に, インデンテーション試験にて3層構造のヤング率を測定する. 
+さらに, mimcro-CTを用いて, 頭蓋骨モデルの構造特性を測定する. 
+
+\subsection{深層学習モデルの訓練と性能評価}
+学習は平均的なモデルで行い, 評価には残りの2種類のモデルを用いることで, 年齢差による識別精度の変化も評価する.
+
+\subsubsection{骨層分類}
+実験では, (a)未加工の状態, (b)第2層(cancellous)が露出した状態, (c)第3層(下層の cortical)が露出した状態, の3種類のサンプルを用意し, 
+各層の表面において切削実験を行う(各10回)
+評価指標として, 正答率および混同行列を用いる. 
+
+さらに, CNN-Bi-LSTM-Attention, MSCNN-LSTM-Attention との比較評価を行い,
+分類精度の向上を検証する. 
+
+\subsubsection{骨厚推定}
+実験では, まず画像認識を用いて2層目までの骨を除去する.
+続いてレーザー距離センサで骨厚の正確値を取得しながら, 3層目の骨を薄化する実験を行う(計100回).
+評価指標として, 平均絶対誤差(Mean Absolute Error: MAE), 平方根平均二乗誤差(Root Mean Square Error:RMSE), および決定係数($R^2$)を用いる. 
+
+さらに, MSCNN-Transformer, SA-WPD-Bi-LSTM との比較評価を行い, 
+提案モデルの処理速度向上を検証する. 
+
+\subsection{自動化システムの性能評価}
+熟練した技術者による手動実験と, 提案する自動化システムによる実験を行い, 結果を比較する. 
+評価指標としては, 成功率, 術時間, 熱損傷 を用いる. 
+
+成功の定義は, 切削後の骨厚が15-20umの範囲にあることとする. 
+また, 熱損傷の指標は, CEM43$^\circ$C を用いる. CEM43$^\circ$C は, 温度と時間の両方を考慮した熱損傷の指標であり, 
+主にCT検査などの場合に生じる局所的な熱損傷を評価するための指標である\cite{CEM43}. 
+
+\section{研究計画および展望}
+修士1年目では bone model を作成し、物理特性をマウス頭蓋骨と比較する. 
+また, ロボットアームシステムを構築し, ROS2によるセンサ情報の取得と同期を実装する. 
+2年目では深層学習モデルを構築し, 骨層分類モデルと骨厚推定モデルの訓練と評価を行う.
+構築したモデルを用いて自動化システムのプロトタイプを構築し, synthetic skull を用いた性能評価を行う.
+将来的には, 提案手法を実際のマウス頭蓋骨に適用し, 自動化システムの有用性を実験的に検証することを目指す.
+また, 本研究で作成した人工骨の応用による, 安価で高精度な手術シミュレータの開発も視野に入れている. 
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% \onecolumn
+{\small
+\begin{thebibliography}{99}
+
+  \bibitem{thinned_skull cranial window technique}
+  G. Yang et al., Nat. Protoc., 5, 201, (2010).
+
+  \bibitem{self driving labratory}
+  N. Yoshikawa et al., Digit. Discov., 4, 1384, (2025).
+
+  \bibitem{Object State Estimation Through Robotic Active Interaction}
+  X. Lin et al., IEEE Robot. Autom. Lett., 10, 7683, (2025).
+
+  \bibitem{A study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification}
+  P. Wulandari et al., Proc. ICMERR, 50, (2023).
+
+  \bibitem{Identification of milling status based on vibration signals}
+  R. Wang et al., Eur. J. Med. Res., 28, 203, (2023).
+
+  \bibitem{A Bone Grinding Depth Prediction}
+  Y. Huang et al., Proc. ICIRA, (2025).
+
+  \bibitem{Transversal vibrations of double-plate systems}
+  K. Hedrih, Acta Mech. Sin., 22, 487, (2006).
+
+  \bibitem{Robotic Automatic Drilling for Craniotomy}
+  G.-B. Bian et al., IEEE/ASME Trans. Mechatronics, 28, 3458, (2023).
+
+  \bibitem{Bone Drilling}
+  W. Caesarendra, Eng, 5, 1566, (2024).
+
+  \bibitem{Micro-computed tomography assessment}
+  J. Shim et al., Sci. Rep., 12, 8117, (2022).
+
+  \bibitem{On the Contact of Elastic Solids}
+  H. Hertz, Crelle's J., 92, 156, (1882).
+
+  \bibitem{CEM43}
+  G. C. van Rhoon et al., Eur. Radiol., 23, 2215, (2013).
+
+\end{thebibliography}
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\end{document}

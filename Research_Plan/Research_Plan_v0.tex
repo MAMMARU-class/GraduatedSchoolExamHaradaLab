@@ -1,0 +1,115 @@
+\documentclass[a4paper,10pt]{jsarticle}
+% documentclass[draft,10pt]{jsarticle}
+\usepackage{amsmath}
+\usepackage{bm}
+\usepackage[dvipdfmx]{graphicx}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\usepackage{url}
+\usepackage{subcaption}
+\setlength{\textwidth}{165mm}
+\setlength{\marginparwidth}{40mm}
+\setlength{\textheight}{225mm}
+\setlength{\topmargin}{-5mm}
+\setlength{\oddsidemargin}{-3.5mm}
+\def\vector#1{\mbox{\boldmath $#1$}}
+\newcommand{\AmSLaTeX}{
+$\mathcal A$\lower.4ex\hbox{$\!\mathcal M\!$}$\mathcal S$-\LaTeX}
+\newcommand{\PS}{{\scshape Post\-Script}}
+\def\BibTeX{{\rmfamily B\kern-.05em{\scshape i\kern-.025em b}\kern-.08em
+ T\kern-.1667em\lower.7ex\hbox{E}\kern-.125em X}}
+\newcommand{\pderiv}[2]{{\partial#1\over\partial#2}}
+\newcommand{\deriv}[2]{{{\rm d}#1\over{\rm d}#2}}
+\newcommand{\dderiv}[2]{{{\rm d}^2#1\over{\rm d}#2^2}}
+\newcommand{\DeLta}{{\mit\Delta}}
+\renewcommand{\d}{{\rm d}}
+\def\wcaption#1{\caption[]{\parbox[t]{100mm}{#1}}}
+\def\rm#1{\mathrm{#1}}
+\def\tempC{^\circ \rm{C}}
+\makeatletter
+\def\subsection{\@startsection {subsection}{1}{\z@}{-3.5ex plus -1ex minus-.2ex}{2.3ex plus .2ex}{\normalsize\bf}}
+\makeatother
+\makeatletter
+%\def\section{\@startsection {section}{1}{\z@}{-3.5ex plus -1ex minus % -.2ex}{2.3ex plus .2ex}{\Large\bf}}
+\def\section{\@startsection {section}{1}{\z@}{-3.5ex plus -1ex minus-.2ex}{2.3ex plus .2ex}{\normalsize\bf}}
+\makeatother
+\makeatletter
+\def\@seccntformat#1{\@ifundefined{#1@cntformat}%
+{\csname the#1\endcsname\quad}%      default
+{\csname #1@cntformat\endcsname}%    enable individual control}
+}
+\makeatother
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+研究テーマ検討メモ
+\begin{center}
+  {\Large{\bf 振動フィードバックおよび画像認識を用いた\\マウス頭蓋骨薄化法におけるミリング工程の自動化}} \\
+  電気通信大学3年 丸山響輝 \\
+\end{center}
+
+\section{Introduction}
+微細な積層構造の切削作業において、各層の貫通判定および必要な厚みを残した状態での作業停止は重要な手技であるが、
+ドリルの振動変化や微細な切りくずを認識する必要があるため、マニュアルで精密かつ正確に操作することは困難である。
+例えば mouse thinned-skull cranial window creation では、三層構造を有する頭蓋骨のうち二層目までを削る必要があるが、
+骨の弾性や密度が層ごとに異なるため切削途中で対象の物理特性が変化し、さらに骨厚が薄いことから切削抵抗に対して対象が大きく変形する。
+そのため、高い知覚性能を有しリアルタイムなフィードバックシステムの確立が求められている。\\
+加えて、マウスへの身体的負荷を低減し実験精度の向上を図るためには、自動化の導入による術時間の短縮が不可欠である。
+
+\subsection{Background}
+Mouse cranial window creation は神経科学研究において重要な手技であり、特に thinned-skull 手法は低侵襲かつ長期観察が可能である一方、
+骨厚を約 20um まで制御する必要があり、術者の熟練度に強く依存する。
+工程は歯科用ドリルによる spongy bone の削除(骨厚50um)と、メスによる削り取り(骨厚20um)に分かれ、
+特にドリル工程における停止判断は再現性確保の観点から重要である\cite{thinned_skull}。\\
+近年、open-skull cranial window creation において、画像認識を用いたドリル工程の自動化が卵殻モデルおよびマウスで示されており、
+低侵襲手技への展開が提案されている\cite{automated_drilling}。
+また、ドリル振動の解析により骨層の分類が可能であることも示されており\cite{vibration_analysis}、
+振動信号は層判定に有効な情報源であると考えられる。\\
+一方、動物実験には倫理的・コスト的制約が伴うため、
+骨の物理特性を模擬可能なポリウレタン製 bone model が検証環境として有効であることが報告されている\cite{bone_model}。
+本研究ではこれらの知見を踏まえ、振動情報に基づく thinned-skull 手技の自動化を検討する。
+
+\subsection{Objective}
+本研究の目的は、thinned-skull cranial window creation におけるドリル工程をロボットにより自動化し、
+術者依存性の低減および手術時間の短縮により実験精度の向上を図ることである。
+提案手法はさらなる低侵襲手術や理化学実験の自動化への応用が期待される。\\
+具体的には、ドリル振動を用いた表層の貫通判定と、下層の compact bone に到達する前での停止手法を提案し、
+ポリウレタン製 bone model を用いてその有効性を検証する。
+
+\section{Methods}
+
+\subsection{貫通判定}
+ドリルに取り付けた加速度センサにより振動信号を取得し、骨層変化に伴う特徴量の差異から表層の貫通を判定する。
+貫通が確認できた後、制御を境界検出に移行する。
+
+\subsection{境界検出}
+画像認識による micro crack の検出を主手法とし、補助的に力覚フィードバックを用いる。
+力覚フィードバックでは、一定間隔で術野に軽く接触させ、その際の反発力を計測することで骨層境界を検出する。
+
+\subsection{性能評価}
+Compact bone および spongy bone の特性を再現した bone model を用い、
+目標骨厚50umに対する平均骨厚、厚み分布、手術時間について以下の条件間で比較評価を行う。
+\begin{enumerate}
+\item 貫通判定及び境界検出を含む自動化手法
+\item 境界検出のみを用いた手法
+\item 医学部学生および専門家によるマニュアル手技
+\end{enumerate}
+
+\section{Research Procedure and Future Work}
+修士1年目では bone model を作成し、物理特性をマウス頭蓋骨と比較するとともに、切削画像を学習データとして収集する。
+2年目では貫通判定手法を確立し、統合した自動化手法の性能評価を行う。
+将来的には、メス工程の自動化および実際のマウスを用いた評価への展開を想定している。
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{thebibliography}{99}
+  \bibitem{thinned_skull}
+  Yang G, Pan F, Parkhurst CN, Grutzendler J, Gan WB. "Thinned-skull cranial window technique for long-term imaging of the cortex in live mice", Nat Protoc. 2010 Feb;5(2):201-8. doi: 10.1038/nprot.2009.222. Epub 2010 Jan 14. PMID: 20134419; PMCID: PMC4690457.
+  \bibitem{automated_drilling}
+  X. Lin, E. Zhao, S. A. H. Pérez and K. Harada, "Object State Estimation Through Robotic Active Interaction for Biological Autonomous Drilling," in IEEE Robotics and Automation Letters, vol. 10, no. 7, pp. 7683-7690, July 2025, doi: 10.1109/LRA.2025.3579609.
+  \bibitem{vibration_analysis}
+  P. Wulandari, W. Caesarendra, D. T. C. Lai, M. D. Surindra, G. Królczyk and T. Tjahjowidodo, "A Study of Vibration Signal Feature Extraction for Bone Drilling Layer Classification," 2023 8th International Conference on Mechanical Engineering and Robotics Research (ICMERR), Krakow, Poland, 2023, pp. 50-54, doi: 10.1109/ICMERR59784.2023.10380153.
+  \bibitem{bone_model}
+  Klinger S, Greinwald M, Augat P, Hollensteiner M. "Mechanical and morphometric characterization of custom-made trabecular bone surrogates", J Mech Behav Biomed Mater. 2022 May;129:105146. doi: 10.1016/j.jmbbm.2022.105146. Epub 2022 Mar 1. PMID: 35247861.
+\end{thebibliography}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\end{document}
